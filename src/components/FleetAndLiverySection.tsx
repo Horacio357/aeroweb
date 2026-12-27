@@ -33,7 +33,7 @@ export function FleetAndLiverySection({
   const [activeFilter, setActiveFilter] = useState<FleetCategory>("all");
 
   // Livery Visualizer state
-  const [selectedModelId, setSelectedModelId] = useState<VisualizerModel["id"]>("at802");
+  const [selectedModelId, setSelectedModelId] = useState<VisualizerModel["id"]>("exec-jet");
   const [selectedSchemeId, setSelectedSchemeId] = useState<LiveryScheme["id"]>("stealth-gold");
   const [showAuxTank, setShowAuxTank] = useState<boolean>(true);
 

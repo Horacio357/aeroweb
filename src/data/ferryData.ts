@@ -461,7 +461,7 @@ export const LIVERY_SCHEMES: LiveryScheme[] = [
 ];
 
 export interface VisualizerModel {
-  id: "at802" | "at502" | "turboprop";
+  id: "exec-jet" | "at802" | "at502" | "turboprop";
   name: string;
   code: string;
   baseRangeNm: number;
@@ -470,6 +470,14 @@ export interface VisualizerModel {
 }
 
 export const VISUALIZER_MODELS: VisualizerModel[] = [
+  {
+    id: "exec-jet",
+    name: "Executive Twin Jet (Blueprint)",
+    code: "TWIN TURBOFAN • 3-VIEW CAD",
+    baseRangeNm: 3450,
+    auxBonusNm: 750,
+    tailReg: "N357TF",
+  },
   {
     id: "at802",
     name: "Air Tractor AT-802",
