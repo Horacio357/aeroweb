@@ -8,6 +8,7 @@ import {
   Gauge,
   MapPin,
   Palette,
+  Paintbrush,
   Check,
   SlidersHorizontal,
 } from "lucide-react";
@@ -35,6 +36,7 @@ export function FleetAndLiverySection({
   // Livery Visualizer state
   const [selectedModelId, setSelectedModelId] = useState<VisualizerModel["id"]>("exec-jet");
   const [selectedSchemeId, setSelectedSchemeId] = useState<LiveryScheme["id"]>("stealth-gold");
+  const [showPaint, setShowPaint] = useState<boolean>(false);
   const [showAuxTank, setShowAuxTank] = useState<boolean>(true);
   const [customReg, setCustomReg] = useState<string>("");
 
@@ -246,33 +248,51 @@ export function FleetAndLiverySection({
             <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-b from-[#17191E] via-[#111216] to-[#0A0B0D] p-4 sm:p-5 lg:col-span-7">
               <div className="mb-1 flex items-center justify-between font-mono text-[10px] uppercase tracking-widest text-[#A3A3A3]">
                 <span>{activeModel.code}</span>
-                <span className="text-[#D4AF37]">{activeScheme.name[lang]}</span>
+                <span className="text-[#D4AF37]">
+                  {showPaint ? activeScheme.name[lang] : t.visualizer.unpaintedLabel}
+                </span>
               </div>
 
               <Aircraft3DViewer
                 model={activeModel}
                 scheme={activeScheme}
+                showPaint={showPaint}
                 showAuxTank={showAuxTank}
                 tailReg={customReg}
               />
 
-              {/* Toggle Aux Tank Pod */}
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
-                <button
-                  type="button"
-                  onClick={() => setShowAuxTank((prev) => !prev)}
-                  className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold transition-all ${
-                    showAuxTank
-                      ? "border-[#D4AF37] bg-[#D4AF37]/15 text-[#E5C158]"
-                      : "border-white/10 bg-[#1F1F1F] text-[#A3A3A3]"
-                  }`}
-                >
-                  <SlidersHorizontal className="h-3.5 w-3.5" />
-                  <span>{t.visualizer.auxToggle}</span>
-                </button>
+              {/* Toggle Paint Livery & Aux Tank Pod */}
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 border-t border-white/10 pt-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowPaint((prev) => !prev)}
+                    className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-xs font-bold transition-all ${
+                      showPaint
+                        ? "border-[#D4AF37] bg-[#D4AF37] text-[#161616] shadow-[0_0_20px_rgba(212,175,55,0.25)]"
+                        : "border-[#D4AF37]/60 bg-[#D4AF37]/12 text-[#E5C158] hover:bg-[#D4AF37]/22"
+                    }`}
+                  >
+                    <Paintbrush className="h-3.5 w-3.5" />
+                    <span>{t.visualizer.paintToggle}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowAuxTank((prev) => !prev)}
+                    className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold transition-all ${
+                      showAuxTank
+                        ? "border-[#D4AF37] bg-[#D4AF37]/15 text-[#E5C158]"
+                        : "border-white/10 bg-[#1F1F1F] text-[#A3A3A3]"
+                    }`}
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    <span>{t.visualizer.auxToggle}</span>
+                  </button>
+                </div>
 
                 <span className="font-mono text-[11px] text-[#A3A3A3]">
-                  {activeScheme.subtitle[lang]}
+                  {showPaint ? activeScheme.subtitle[lang] : t.visualizer.unpaintedLabel}
                 </span>
               </div>
             </div>
@@ -316,12 +336,15 @@ export function FleetAndLiverySection({
                 </div>
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   {LIVERY_SCHEMES.map((scheme) => {
-                    const active = scheme.id === selectedSchemeId;
+                    const active = showPaint && scheme.id === selectedSchemeId;
                     return (
                       <button
                         key={scheme.id}
                         type="button"
-                        onClick={() => setSelectedSchemeId(scheme.id)}
+                        onClick={() => {
+                          setSelectedSchemeId(scheme.id);
+                          setShowPaint(true);
+                        }}
                         className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 text-left transition-all ${
                           active
                             ? "border-[#D4AF37] bg-[#161616] shadow-[0_0_20px_rgba(212,175,55,0.12)]"

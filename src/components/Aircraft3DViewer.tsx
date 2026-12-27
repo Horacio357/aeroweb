@@ -147,11 +147,13 @@ function createTailRegTexture(reg: string, colorHex: string) {
 export function Aircraft3DViewer({
   model,
   scheme,
+  showPaint,
   showAuxTank,
   tailReg,
 }: {
   model: VisualizerModel;
   scheme: LiveryScheme;
+  showPaint: boolean;
   showAuxTank: boolean;
   tailReg?: string;
 }) {
@@ -174,6 +176,7 @@ export function Aircraft3DViewer({
     spinnerMat?: THREE.MeshStandardMaterial;
     auxGroup?: THREE.Group;
     regPlanes?: THREE.Mesh[];
+    cadLines?: THREE.LineSegments[];
   }>({});
 
   useEffect(() => {
@@ -1059,6 +1062,34 @@ export function Aircraft3DViewer({
 
     auxGroup.visible = showAuxTank;
     aircraftGroup.add(auxGroup);
+
+    // Subtle CAD Edge Outlines when unpainted ("modelo base como es")
+    const cadLines: THREE.LineSegments[] = [];
+    const cadEdgeMat = new THREE.LineBasicMaterial({
+      color: 0x1e2530,
+      transparent: true,
+      opacity: 0.45,
+    });
+    const cadTargets: THREE.Mesh[] = [];
+    aircraftGroup.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.geometry) {
+        if (
+          obj.material === primaryMat ||
+          obj.material === wingMat ||
+          obj.material === bottomMat
+        ) {
+          cadTargets.push(obj);
+        }
+      }
+    });
+    cadTargets.forEach((mesh) => {
+      const edges = new THREE.EdgesGeometry(mesh.geometry, 26);
+      const line = new THREE.LineSegments(edges, cadEdgeMat);
+      line.visible = !showPaint;
+      mesh.add(line);
+      cadLines.push(line);
+    });
+
     scene.add(aircraftGroup);
 
     refs.current = {
@@ -1073,6 +1104,7 @@ export function Aircraft3DViewer({
       spinnerMat,
       auxGroup,
       regPlanes,
+      cadLines,
     };
 
     const resizeObserver = new ResizeObserver(() => {
@@ -1132,18 +1164,50 @@ export function Aircraft3DViewer({
     };
   }, [model.id]);
 
-  // Instant livery + aux tank + tail registration live updates
+  // Instant paint-mode + livery + aux tank + tail registration live updates
   useEffect(() => {
     const r = refs.current;
-    if (r.primaryMat) r.primaryMat.color.set(scheme.fuselageTop);
-    if (r.bottomMat) r.bottomMat.color.set(scheme.fuselageBottom);
-    if (r.wingMat) r.wingMat.color.set(scheme.wingColor);
-    if (r.stripeMat) r.stripeMat.color.set(scheme.stripeColor);
-    if (r.tailMat) r.tailMat.color.set(scheme.tailAccent);
-    if (r.spinnerMat) r.spinnerMat.color.set(scheme.spinnerColor);
+    if (r.primaryMat) {
+      r.primaryMat.color.set(showPaint ? scheme.fuselageTop : "#CBD0D9");
+      r.primaryMat.metalness = showPaint ? 0.22 : 0.72;
+      r.primaryMat.roughness = showPaint ? 0.24 : 0.3;
+      r.primaryMat.clearcoat = showPaint ? 1.0 : 0.2;
+    }
+    if (r.bottomMat) {
+      r.bottomMat.color.set(showPaint ? scheme.fuselageBottom : "#9EA7B5");
+      r.bottomMat.metalness = showPaint ? 0.25 : 0.68;
+      r.bottomMat.roughness = showPaint ? 0.28 : 0.34;
+      r.bottomMat.clearcoat = showPaint ? 0.9 : 0.15;
+    }
+    if (r.wingMat) {
+      r.wingMat.color.set(showPaint ? scheme.wingColor : "#B8BFC9");
+      r.wingMat.metalness = showPaint ? 0.25 : 0.74;
+      r.wingMat.roughness = showPaint ? 0.26 : 0.28;
+      r.wingMat.clearcoat = showPaint ? 0.95 : 0.2;
+    }
+    if (r.stripeMat) {
+      r.stripeMat.color.set(showPaint ? scheme.stripeColor : "#8D96A5");
+      r.stripeMat.metalness = showPaint ? 0.52 : 0.6;
+      r.stripeMat.roughness = showPaint ? 0.22 : 0.38;
+    }
+    if (r.tailMat) {
+      r.tailMat.color.set(showPaint ? scheme.tailAccent : "#9AA3B2");
+      r.tailMat.clearcoat = showPaint ? 1.0 : 0.2;
+    }
+    if (r.spinnerMat) {
+      r.spinnerMat.color.set(showPaint ? scheme.spinnerColor : "#D8DDE6");
+    }
+    if (r.cadLines) {
+      r.cadLines.forEach((line) => {
+        line.visible = !showPaint;
+      });
+    }
     if (r.auxGroup) r.auxGroup.visible = showAuxTank;
     if (r.regPlanes) {
-      const tex = createTailRegTexture(activeTailReg, scheme.regColor);
+      const tex = createTailRegTexture(
+        activeTailReg,
+        showPaint ? scheme.regColor : "#363E4A"
+      );
       r.regPlanes.forEach((mesh) => {
         const mat = mesh.material as THREE.MeshBasicMaterial;
         mat.map?.dispose();
@@ -1151,7 +1215,7 @@ export function Aircraft3DViewer({
         mat.needsUpdate = true;
       });
     }
-  }, [scheme, showAuxTank, activeTailReg]);
+  }, [scheme, showPaint, showAuxTank, activeTailReg]);
 
   const handlePreset = (nextPreset: CameraPreset) => {
     setPreset(nextPreset);
@@ -1164,7 +1228,7 @@ export function Aircraft3DViewer({
     const renderer = refs.current.renderer;
     if (!renderer) return;
     const link = document.createElement("a");
-    link.download = `${activeTailReg}-${scheme.id}.png`;
+    link.download = `${activeTailReg}-${showPaint ? scheme.id : "bare-airframe"}.png`;
     link.href = renderer.domElement.toDataURL("image/png");
     link.click();
   };
