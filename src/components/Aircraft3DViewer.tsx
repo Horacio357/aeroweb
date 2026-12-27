@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { Rotate3d, Eye } from "lucide-react";
+import { Rotate3d, Eye, Camera } from "lucide-react";
 import { LiveryScheme, VisualizerModel } from "@/data/ferryData";
 
 type CameraPreset = "hero" | "side" | "top" | "front";
@@ -148,16 +148,20 @@ export function Aircraft3DViewer({
   model,
   scheme,
   showAuxTank,
+  tailReg,
 }: {
   model: VisualizerModel;
   scheme: LiveryScheme;
   showAuxTank: boolean;
+  tailReg?: string;
 }) {
+  const activeTailReg = (tailReg && tailReg.trim()) || model.tailReg;
   const mountRef = useRef<HTMLDivElement>(null);
   const [preset, setPreset] = useState<CameraPreset>("hero");
   const [webglError, setWebglError] = useState(false);
 
   const refs = useRef<{
+    renderer?: THREE.WebGLRenderer;
     camera?: THREE.PerspectiveCamera;
     controls?: OrbitControls;
     targetCamPos?: THREE.Vector3;
@@ -181,6 +185,7 @@ export function Aircraft3DViewer({
       renderer = new THREE.WebGLRenderer({
         antialias: true,
         alpha: true,
+        preserveDrawingBuffer: true,
         powerPreference: "high-performance",
       });
     } catch {
@@ -190,7 +195,7 @@ export function Aircraft3DViewer({
 
     const width = container.clientWidth || 640;
     const height = container.clientHeight || 360;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1057,6 +1062,7 @@ export function Aircraft3DViewer({
     scene.add(aircraftGroup);
 
     refs.current = {
+      renderer,
       camera,
       controls,
       primaryMat,
@@ -1081,12 +1087,22 @@ export function Aircraft3DViewer({
     });
     resizeObserver.observe(container);
 
+    let isVisible = true;
+    const intersectionObserver = new IntersectionObserver(
+      ([entry]) => {
+        isVisible = entry?.isIntersecting ?? true;
+      },
+      { threshold: 0.05 }
+    );
+    intersectionObserver.observe(container);
+
     let rafId = 0;
     const clock = new THREE.Clock();
 
     const animate = () => {
       rafId = requestAnimationFrame(animate);
-      const dt = clock.getDelta();
+      const dt = Math.min(clock.getDelta(), 0.05);
+      if (!isVisible) return;
 
       spinMeshes.forEach((m) => {
         m.rotation.x += dt * 16;
@@ -1108,14 +1124,15 @@ export function Aircraft3DViewer({
 
     return () => {
       cancelAnimationFrame(rafId);
+      intersectionObserver.disconnect();
       resizeObserver.disconnect();
       controls.dispose();
       envRT.dispose();
       renderer.dispose();
     };
-  }, [model.id, model.tailReg]);
+  }, [model.id]);
 
-  // Instant livery + aux tank live updates
+  // Instant livery + aux tank + tail registration live updates
   useEffect(() => {
     const r = refs.current;
     if (r.primaryMat) r.primaryMat.color.set(scheme.fuselageTop);
@@ -1126,7 +1143,7 @@ export function Aircraft3DViewer({
     if (r.spinnerMat) r.spinnerMat.color.set(scheme.spinnerColor);
     if (r.auxGroup) r.auxGroup.visible = showAuxTank;
     if (r.regPlanes) {
-      const tex = createTailRegTexture(model.tailReg, scheme.regColor);
+      const tex = createTailRegTexture(activeTailReg, scheme.regColor);
       r.regPlanes.forEach((mesh) => {
         const mat = mesh.material as THREE.MeshBasicMaterial;
         mat.map?.dispose();
@@ -1134,13 +1151,22 @@ export function Aircraft3DViewer({
         mat.needsUpdate = true;
       });
     }
-  }, [scheme, showAuxTank, model.tailReg]);
+  }, [scheme, showAuxTank, activeTailReg]);
 
   const handlePreset = (nextPreset: CameraPreset) => {
     setPreset(nextPreset);
     const cfg = CAMERA_PRESETS[nextPreset];
     refs.current.targetCamPos = new THREE.Vector3(...cfg.pos);
     refs.current.targetLookAt = new THREE.Vector3(...cfg.target);
+  };
+
+  const handleSnapshot = () => {
+    const renderer = refs.current.renderer;
+    if (!renderer) return;
+    const link = document.createElement("a");
+    link.download = `${activeTailReg}-${scheme.id}.png`;
+    link.href = renderer.domElement.toDataURL("image/png");
+    link.click();
   };
 
   if (webglError) {
@@ -1185,9 +1211,19 @@ export function Aircraft3DViewer({
           ))}
         </div>
 
-        <div className="inline-flex items-center gap-1.5 font-mono text-[10px] text-[#A3A3A3]">
-          <Rotate3d className="h-3.5 w-3.5 text-[#D4AF37]" />
-          <span>DRAG 360° • SCROLL ZOOM</span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleSnapshot}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-white/10 bg-[#161616]/80 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-[#E5C158] transition-colors hover:border-[#D4AF37]"
+          >
+            <Camera className="h-3 w-3" />
+            <span>PNG</span>
+          </button>
+          <div className="inline-flex items-center gap-1.5 font-mono text-[10px] text-[#A3A3A3]">
+            <Rotate3d className="h-3.5 w-3.5 text-[#D4AF37]" />
+            <span className="hidden sm:inline">DRAG 360° • SCROLL ZOOM</span>
+          </div>
         </div>
       </div>
     </div>

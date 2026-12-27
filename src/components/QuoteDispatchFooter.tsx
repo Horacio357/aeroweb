@@ -47,6 +47,8 @@ export function QuoteDispatchFooter({
   const [needsPreBuy, setNeedsPreBuy] = useState(false);
   const [requiresAux, setRequiresAux] = useState(false);
   const [needsCustoms, setNeedsCustoms] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [bannerType, setBannerType] = useState<QuotePrefill["sourceLabel"] | null>(null);
 
@@ -61,11 +63,58 @@ export function QuoteDispatchFooter({
     if (prefill.needsCustoms !== undefined) setNeedsCustoms(prefill.needsCustoms);
     if (prefill.sourceLabel) setBannerType(prefill.sourceLabel);
     setSubmitted(false);
+    setSubmitError(null);
   }, [prefill]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setSubmitted(true);
+    setSubmitting(true);
+    setSubmitError(null);
+
+    const params = new URLSearchParams();
+    params.append("form-name", "ferry-quote");
+    params.append("bot-field", "");
+    params.append("model", model);
+    params.append("origin", origin);
+    params.append("destination", destination);
+    params.append("date", date);
+    params.append("name", name);
+    params.append("email", email);
+    params.append("whatsapp", whatsapp);
+    params.append("needsPreBuy", needsPreBuy ? "Yes" : "No");
+    params.append("requiresAux", requiresAux ? "Yes" : "No");
+    params.append("needsCustoms", needsCustoms ? "Yes" : "No");
+    params.append("notes", notes);
+
+    try {
+      const res = await fetch("/__forms.html", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: params.toString(),
+      });
+      const isLocalPreview =
+        typeof window !== "undefined" &&
+        (window.location.hostname === "localhost" ||
+          window.location.hostname === "127.0.0.1");
+
+      if (res.ok || isLocalPreview) {
+        setSubmitted(true);
+      } else {
+        setSubmitError(
+          lang === "es"
+            ? "No se pudo registrar en el servidor. Puedes enviarlo directo por WhatsApp."
+            : "Dispatch server returned an error. Please use WhatsApp Dispatch below."
+        );
+      }
+    } catch {
+      setSubmitError(
+        lang === "es"
+          ? "Error de conexión. Intenta nuevamente o envía por WhatsApp."
+          : "Network error. Please retry or send directly via WhatsApp."
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const buildWhatsappHref = () => {
@@ -157,7 +206,18 @@ export function QuoteDispatchFooter({
                   </div>
                 </motion.div>
               ) : (
-                <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+                <form
+                  name="ferry-quote"
+                  method="POST"
+                  onSubmit={handleSubmit}
+                  className="mt-6 space-y-4"
+                >
+                  <input type="hidden" name="form-name" value="ferry-quote" />
+                  <p hidden>
+                    <label>
+                      Do not fill: <input name="bot-field" readOnly value="" />
+                    </label>
+                  </p>
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className="sm:col-span-2">
                       <label
@@ -168,6 +228,7 @@ export function QuoteDispatchFooter({
                       </label>
                       <input
                         id="q-model"
+                        name="model"
                         type="text"
                         required
                         value={model}
@@ -186,6 +247,7 @@ export function QuoteDispatchFooter({
                       </label>
                       <input
                         id="q-origin"
+                        name="origin"
                         type="text"
                         required
                         value={origin}
@@ -204,6 +266,7 @@ export function QuoteDispatchFooter({
                       </label>
                       <input
                         id="q-dest"
+                        name="destination"
                         type="text"
                         required
                         value={destination}
@@ -222,6 +285,7 @@ export function QuoteDispatchFooter({
                       </label>
                       <input
                         id="q-date"
+                        name="date"
                         type="date"
                         value={date}
                         onChange={(e) => setDate(e.target.value)}
@@ -238,6 +302,7 @@ export function QuoteDispatchFooter({
                       </label>
                       <input
                         id="q-name"
+                        name="name"
                         type="text"
                         required
                         value={name}
@@ -256,6 +321,7 @@ export function QuoteDispatchFooter({
                       </label>
                       <input
                         id="q-email"
+                        name="email"
                         type="email"
                         required
                         value={email}
@@ -274,6 +340,7 @@ export function QuoteDispatchFooter({
                       </label>
                       <input
                         id="q-whatsapp"
+                        name="whatsapp"
                         type="tel"
                         required
                         value={whatsapp}
@@ -341,6 +408,7 @@ export function QuoteDispatchFooter({
                     </label>
                     <textarea
                       id="q-notes"
+                      name="notes"
                       rows={3}
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
@@ -349,13 +417,20 @@ export function QuoteDispatchFooter({
                     />
                   </div>
 
+                  {submitError && (
+                    <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200">
+                      {submitError}
+                    </div>
+                  )}
+
                   <div className="flex flex-col gap-3 pt-2 sm:flex-row">
                     <button
                       type="submit"
-                      className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#D4AF37] px-6 py-3.5 text-xs font-bold uppercase tracking-[0.14em] text-[#161616] shadow-[0_8px_28px_rgba(212,175,55,0.22)] transition-all hover:bg-[#E5C158]"
+                      disabled={submitting}
+                      className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#D4AF37] px-6 py-3.5 text-xs font-bold uppercase tracking-[0.14em] text-[#161616] shadow-[0_8px_28px_rgba(212,175,55,0.22)] transition-all hover:bg-[#E5C158] disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       <Send className="h-4 w-4" />
-                      <span>{t.submit}</span>
+                      <span>{submitting ? "..." : t.submit}</span>
                     </button>
 
                     <a

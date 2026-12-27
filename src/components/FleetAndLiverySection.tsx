@@ -36,6 +36,7 @@ export function FleetAndLiverySection({
   const [selectedModelId, setSelectedModelId] = useState<VisualizerModel["id"]>("exec-jet");
   const [selectedSchemeId, setSelectedSchemeId] = useState<LiveryScheme["id"]>("stealth-gold");
   const [showAuxTank, setShowAuxTank] = useState<boolean>(true);
+  const [customReg, setCustomReg] = useState<string>("");
 
   const filteredFleet =
     activeFilter === "all"
@@ -212,13 +213,22 @@ export function FleetAndLiverySection({
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <div className="rounded-xl border border-white/10 bg-[#161616]/85 px-4 py-2.5">
-                <div className="font-mono text-[10px] uppercase tracking-wider text-[#A3A3A3]">
+              <div className="rounded-xl border border-white/10 bg-[#161616]/85 px-3.5 py-2">
+                <label
+                  htmlFor="tail-reg-input"
+                  className="block font-mono text-[10px] uppercase tracking-wider text-[#A3A3A3]"
+                >
                   {t.visualizer.tailCode}
-                </div>
-                <div className="font-mono text-sm font-bold text-[#F5F5F0]">
-                  {activeModel.tailReg}
-                </div>
+                </label>
+                <input
+                  id="tail-reg-input"
+                  type="text"
+                  maxLength={9}
+                  value={customReg}
+                  onChange={(e) => setCustomReg(e.target.value.toUpperCase())}
+                  placeholder={activeModel.tailReg}
+                  className="mt-0.5 w-24 bg-transparent font-mono text-sm font-bold uppercase text-[#F5F5F0] placeholder-[#737373] outline-none focus:text-[#E5C158]"
+                />
               </div>
               <div className="rounded-xl border border-[#D4AF37]/40 bg-[#161616]/85 px-4 py-2.5">
                 <div className="font-mono text-[10px] uppercase tracking-wider text-[#A3A3A3]">
@@ -243,6 +253,7 @@ export function FleetAndLiverySection({
                 model={activeModel}
                 scheme={activeScheme}
                 showAuxTank={showAuxTank}
+                tailReg={customReg}
               />
 
               {/* Toggle Aux Tank Pod */}

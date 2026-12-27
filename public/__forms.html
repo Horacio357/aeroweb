@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Netlify Forms Skeleton</title>
+  </head>
+  <body>
+    <form name="ferry-quote" method="POST" data-netlify="true" netlify-honeypot="bot-field" hidden>
+      <input type="hidden" name="form-name" value="ferry-quote" />
+      <input type="hidden" name="subject" value="New Ferry Dispatch Quote — %{formName} (%{submissionId})" />
+      <input name="bot-field" type="text" />
+      <input name="model" type="text" />
+      <input name="origin" type="text" />
+      <input name="destination" type="text" />
+      <input name="date" type="date" />
+      <input name="name" type="text" />
+      <input name="email" type="email" />
+      <input name="whatsapp" type="text" />
+      <input name="needsPreBuy" type="text" />
+      <input name="requiresAux" type="text" />
+      <input name="needsCustoms" type="text" />
+      <textarea name="notes"></textarea>
+    </form>
+  </body>
+</html>
