@@ -144,26 +144,115 @@ function createTailRegTexture(reg: string, colorHex: string) {
   return tex;
 }
 
+/** Procedural aircraft aluminum panel seam & micro-rivet bump texture for PBR */
+function createAircraftPanelBumpTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.fillStyle = "#888888";
+    ctx.fillRect(0, 0, 512, 512);
+
+    // Subtle panel seams
+    ctx.strokeStyle = "#484848";
+    ctx.lineWidth = 2;
+    for (let y = 64; y < 512; y += 64) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(512, y);
+      ctx.stroke();
+    }
+    for (let x = 128; x < 512; x += 128) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, 512);
+      ctx.stroke();
+    }
+
+    // Fine rivet rows
+    ctx.fillStyle = "#b8b8b8";
+    for (let y = 64; y < 512; y += 64) {
+      for (let x = 12; x < 512; x += 16) {
+        ctx.fillRect(x, y - 5, 2, 2);
+        ctx.fillRect(x, y + 4, 2, 2);
+      }
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 3);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** High-dynamic-range studio light-dome + golden horizon HDRI via PMREM */
+function buildHdriEnvironment(renderer: THREE.WebGLRenderer) {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  envScene.add(new RoomEnvironment());
+
+  // Overhead warm hangar softbox light panels (HDR > 1 luminance)
+  const softboxMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(3.8, 3.5, 2.9),
+  });
+  [-2.8, 2.8].forEach((zPos) => {
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(10, 0.25, 1.4), softboxMat);
+    strip.position.set(0, 7.5, zPos);
+    envScene.add(strip);
+  });
+
+  // Aeronautical gold horizon rim ring
+  const goldHorizon = new THREE.Mesh(
+    new THREE.CylinderGeometry(14, 14, 1.2, 48, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: new THREE.Color(2.4, 1.7, 0.55),
+      side: THREE.BackSide,
+    })
+  );
+  goldHorizon.position.y = 1.2;
+  envScene.add(goldHorizon);
+
+  const rt = pmrem.fromScene(envScene, 0.035);
+  pmrem.dispose();
+  return rt;
+}
+
 export function Aircraft3DViewer({
   model,
   scheme,
   showPaint,
   showAuxTank,
   tailReg,
+  latheSurfaces = true,
+  pbrMaterials = true,
+  hdriLighting = true,
 }: {
   model: VisualizerModel;
   scheme: LiveryScheme;
   showPaint: boolean;
   showAuxTank: boolean;
   tailReg?: string;
+  latheSurfaces?: boolean;
+  pbrMaterials?: boolean;
+  hdriLighting?: boolean;
 }) {
   const activeTailReg = (tailReg && tailReg.trim()) || model.tailReg;
   const mountRef = useRef<HTMLDivElement>(null);
   const [preset, setPreset] = useState<CameraPreset>("hero");
   const [webglError, setWebglError] = useState(false);
 
+  const camMemoryRef = useRef<{
+    pos: [number, number, number];
+    target: [number, number, number];
+  } | null>(null);
+
   const refs = useRef<{
     renderer?: THREE.WebGLRenderer;
+    scene?: THREE.Scene;
+    hdriRT?: THREE.WebGLRenderTarget;
+    panelBumpTex?: THREE.CanvasTexture;
     camera?: THREE.PerspectiveCamera;
     controls?: OrbitControls;
     targetCamPos?: THREE.Vector3;
@@ -174,6 +263,8 @@ export function Aircraft3DViewer({
     stripeMat?: THREE.MeshStandardMaterial;
     tailMat?: THREE.MeshPhysicalMaterial;
     spinnerMat?: THREE.MeshStandardMaterial;
+    chromeMat?: THREE.MeshStandardMaterial;
+    glassMat?: THREE.MeshPhysicalMaterial;
     auxGroup?: THREE.Group;
     regPlanes?: THREE.Mesh[];
     cadLines?: THREE.LineSegments[];
@@ -210,17 +301,20 @@ export function Aircraft3DViewer({
 
     const scene = new THREE.Scene();
 
-    // Realistic Hangar Studio Environment Map (PMREM + RoomEnvironment)
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    const envRT = pmremGenerator.fromScene(roomEnv, 0.04);
-    scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.72;
-    roomEnv.dispose();
-    pmremGenerator.dispose();
+    // Custom HDRI Studio Hangar Dome via PMREM
+    const envRT = buildHdriEnvironment(renderer);
+    scene.environment = hdriLighting ? envRT.texture : null;
+    scene.environmentIntensity = hdriLighting ? 1.15 : 0;
+    renderer.toneMappingExposure = hdriLighting ? 1.22 : 0.96;
+
+    const panelBumpTex = createAircraftPanelBumpTexture();
 
     const camera = new THREE.PerspectiveCamera(35, width / height, 0.1, 100);
-    camera.position.set(...CAMERA_PRESETS.hero.pos);
+    if (camMemoryRef.current) {
+      camera.position.set(...camMemoryRef.current.pos);
+    } else {
+      camera.position.set(...CAMERA_PRESETS.hero.pos);
+    }
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -229,7 +323,11 @@ export function Aircraft3DViewer({
     controls.maxDistance = 13.5;
     controls.maxPolarAngle = Math.PI * 0.56;
     controls.minPolarAngle = 0.12;
-    controls.target.set(...CAMERA_PRESETS.hero.target);
+    if (camMemoryRef.current) {
+      controls.target.set(...camMemoryRef.current.target);
+    } else {
+      controls.target.set(...CAMERA_PRESETS.hero.target);
+    }
 
     // 3-Point Studio Hangar Lighting
     const ambient = new THREE.AmbientLight(0xdbeafe, 0.45);
@@ -290,53 +388,72 @@ export function Aircraft3DViewer({
     floorGroup.add(innerRing);
     scene.add(floorGroup);
 
-    // PBR Materials bound to active Livery Scheme
+    const revSegs = latheSurfaces ? 64 : 10;
+
+    // PBR Materials bound to active Livery Scheme & PBR Toggle
     const primaryMat = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(scheme.fuselageTop),
-      metalness: 0.22,
-      roughness: 0.24,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.1,
+      color: new THREE.Color(showPaint ? scheme.fuselageTop : "#CBD0D9"),
+      metalness: pbrMaterials ? (showPaint ? 0.28 : 0.78) : 0.04,
+      roughness: pbrMaterials ? (showPaint ? 0.2 : 0.26) : 0.85,
+      clearcoat: pbrMaterials ? (showPaint ? 1.0 : 0.3) : 0,
+      clearcoatRoughness: 0.08,
+      ior: 1.54,
+      bumpMap: pbrMaterials ? panelBumpTex : null,
+      bumpScale: 0.012,
+      flatShading: !latheSurfaces,
     });
     const bottomMat = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(scheme.fuselageBottom),
-      metalness: 0.25,
-      roughness: 0.28,
-      clearcoat: 0.9,
-      clearcoatRoughness: 0.14,
+      color: new THREE.Color(showPaint ? scheme.fuselageBottom : "#9EA7B5"),
+      metalness: pbrMaterials ? (showPaint ? 0.28 : 0.72) : 0.04,
+      roughness: pbrMaterials ? (showPaint ? 0.24 : 0.3) : 0.85,
+      clearcoat: pbrMaterials ? (showPaint ? 0.92 : 0.22) : 0,
+      clearcoatRoughness: 0.1,
+      bumpMap: pbrMaterials ? panelBumpTex : null,
+      bumpScale: 0.01,
+      flatShading: !latheSurfaces,
     });
     const wingMat = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(scheme.wingColor),
-      metalness: 0.25,
-      roughness: 0.26,
-      clearcoat: 0.95,
-      clearcoatRoughness: 0.12,
+      color: new THREE.Color(showPaint ? scheme.wingColor : "#B8BFC9"),
+      metalness: pbrMaterials ? (showPaint ? 0.28 : 0.78) : 0.04,
+      roughness: pbrMaterials ? (showPaint ? 0.22 : 0.26) : 0.85,
+      clearcoat: pbrMaterials ? (showPaint ? 0.95 : 0.25) : 0,
+      clearcoatRoughness: 0.1,
+      bumpMap: pbrMaterials ? panelBumpTex : null,
+      bumpScale: 0.012,
+      flatShading: !latheSurfaces,
     });
     const stripeMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(scheme.stripeColor),
-      metalness: 0.52,
-      roughness: 0.22,
+      color: new THREE.Color(showPaint ? scheme.stripeColor : "#8D96A5"),
+      metalness: pbrMaterials ? (showPaint ? 0.56 : 0.62) : 0.06,
+      roughness: pbrMaterials ? (showPaint ? 0.18 : 0.36) : 0.82,
+      flatShading: !latheSurfaces,
     });
     const tailMat = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(scheme.tailAccent),
-      metalness: 0.35,
-      roughness: 0.22,
-      clearcoat: 1.0,
+      color: new THREE.Color(showPaint ? scheme.tailAccent : "#9AA3B2"),
+      metalness: pbrMaterials ? 0.38 : 0.05,
+      roughness: pbrMaterials ? 0.2 : 0.85,
+      clearcoat: pbrMaterials ? (showPaint ? 1.0 : 0.25) : 0,
+      bumpMap: pbrMaterials ? panelBumpTex : null,
+      bumpScale: 0.01,
+      flatShading: !latheSurfaces,
     });
     const spinnerMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(scheme.spinnerColor),
-      metalness: 0.88,
-      roughness: 0.15,
+      color: new THREE.Color(showPaint ? scheme.spinnerColor : "#D8DDE6"),
+      metalness: pbrMaterials ? 0.92 : 0.15,
+      roughness: pbrMaterials ? 0.12 : 0.72,
+      flatShading: !latheSurfaces,
     });
     const darkMetalMat = new THREE.MeshStandardMaterial({
       color: 0x1e2025,
-      metalness: 0.82,
-      roughness: 0.28,
+      metalness: pbrMaterials ? 0.82 : 0.15,
+      roughness: pbrMaterials ? 0.28 : 0.78,
+      flatShading: !latheSurfaces,
     });
     const chromeMat = new THREE.MeshStandardMaterial({
       color: 0xe4e4e7,
-      metalness: 0.95,
-      roughness: 0.12,
+      metalness: pbrMaterials ? 0.96 : 0.2,
+      roughness: pbrMaterials ? 0.1 : 0.65,
+      flatShading: !latheSurfaces,
     });
     const tireMat = new THREE.MeshStandardMaterial({
       color: 0x141416,
@@ -345,12 +462,13 @@ export function Aircraft3DViewer({
     });
     const glassMat = new THREE.MeshPhysicalMaterial({
       color: 0x09131f,
-      metalness: 0.15,
-      roughness: 0.04,
-      clearcoat: 1.0,
-      reflectivity: 1.0,
+      metalness: pbrMaterials ? 0.18 : 0.05,
+      roughness: pbrMaterials ? 0.03 : 0.35,
+      clearcoat: pbrMaterials ? 1.0 : 0,
+      reflectivity: pbrMaterials ? 1.0 : 0.15,
       transparent: true,
       opacity: 0.9,
+      flatShading: !latheSurfaces,
     });
 
     const aircraftGroup = new THREE.Group();
@@ -361,11 +479,11 @@ export function Aircraft3DViewer({
     const addWheel = (x: number, y: number, z: number, r = 0.2) => {
       const wg = new THREE.Group();
       const tire = new THREE.Mesh(
-        new THREE.TorusGeometry(r, r * 0.4, 12, 24),
+        new THREE.TorusGeometry(r, r * 0.4, latheSurfaces ? 16 : 6, revSegs),
         tireMat
       );
       const hub = new THREE.Mesh(
-        new THREE.CylinderGeometry(r * 0.56, r * 0.56, r * 0.72, 16),
+        new THREE.CylinderGeometry(r * 0.56, r * 0.56, r * 0.72, revSegs),
         chromeMat
       );
       hub.rotation.x = Math.PI / 2;
@@ -393,7 +511,7 @@ export function Aircraft3DViewer({
         new THREE.Vector2(0.1, -3.55),  // APU tailcone
         new THREE.Vector2(0.04, -3.72),
       ];
-      const jetFuseGeo = new THREE.LatheGeometry(jetFuseProfile, 40);
+      const jetFuseGeo = new THREE.LatheGeometry(jetFuseProfile, revSegs);
       jetFuseGeo.rotateZ(-Math.PI / 2);
       // Match subtle upward tailcone rake & nose droop from Side View
       const fPos = jetFuseGeo.attributes.position;
@@ -414,7 +532,7 @@ export function Aircraft3DViewer({
 
       // Lower Belly & Wing-Root Fairing
       const bellyFairing = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.44, 0.34, 4.3, 24),
+        new THREE.CylinderGeometry(0.44, 0.34, 4.3, revSegs),
         bottomMat
       );
       bellyFairing.rotation.z = -Math.PI / 2;
@@ -424,7 +542,7 @@ export function Aircraft3DViewer({
 
       // Signature Longitudinal Cheatline Stripe (below cabin windows)
       const cheatline = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.468, 0.468, 4.2, 32, 1, true),
+        new THREE.CylinderGeometry(0.468, 0.468, 4.2, revSegs, 1, true),
         stripeMat
       );
       cheatline.rotation.z = -Math.PI / 2;
@@ -534,9 +652,9 @@ export function Aircraft3DViewer({
         const nacGroup = new THREE.Group();
         nacGroup.position.set(-1.82, 0.34, side * 0.78);
 
-        // Outer Nacelle Barrel
+        // Outer Nacelle Barrel (Revolved surface)
         const barrel = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.28, 0.26, 1.42, 28),
+          new THREE.CylinderGeometry(0.28, 0.26, 1.42, revSegs),
           primaryMat
         );
         barrel.rotation.z = -Math.PI / 2;
@@ -545,7 +663,7 @@ export function Aircraft3DViewer({
 
         // Nacelle Accent Stripe
         const nacStripe = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.284, 0.282, 0.14, 28),
+          new THREE.CylinderGeometry(0.284, 0.282, 0.14, revSegs),
           tailMat
         );
         nacStripe.rotation.z = -Math.PI / 2;
@@ -554,7 +672,7 @@ export function Aircraft3DViewer({
 
         // Polished Chrome Intake Lip
         const lip = new THREE.Mesh(
-          new THREE.TorusGeometry(0.255, 0.032, 14, 32),
+          new THREE.TorusGeometry(0.255, 0.032, latheSurfaces ? 16 : 6, revSegs),
           chromeMat
         );
         lip.rotation.y = Math.PI / 2;
@@ -563,7 +681,7 @@ export function Aircraft3DViewer({
 
         // Dark Fan Cavity Backing
         const cavity = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.24, 0.24, 0.1, 24),
+          new THREE.CylinderGeometry(0.24, 0.24, 0.1, revSegs),
           new THREE.MeshBasicMaterial({ color: 0x08090c })
         );
         cavity.rotation.z = Math.PI / 2;
@@ -574,7 +692,7 @@ export function Aircraft3DViewer({
         const fanRotor = new THREE.Group();
         fanRotor.position.x = 0.66;
         const cone = new THREE.Mesh(
-          new THREE.ConeGeometry(0.085, 0.18, 18),
+          new THREE.ConeGeometry(0.085, 0.18, revSegs),
           spinnerMat
         );
         cone.rotation.z = -Math.PI / 2;
@@ -598,7 +716,7 @@ export function Aircraft3DViewer({
 
         // Aft Exhaust Nozzle & Core Cone
         const nozzle = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.24, 0.18, 0.34, 24),
+          new THREE.CylinderGeometry(0.24, 0.18, 0.34, revSegs),
           darkMetalMat
         );
         nozzle.rotation.z = -Math.PI / 2;
@@ -606,7 +724,7 @@ export function Aircraft3DViewer({
         nacGroup.add(nozzle);
 
         const exhaustCore = new THREE.Mesh(
-          new THREE.ConeGeometry(0.11, 0.28, 18),
+          new THREE.ConeGeometry(0.11, 0.28, revSegs),
           chromeMat
         );
         exhaustCore.rotation.z = Math.PI / 2;
@@ -708,22 +826,23 @@ export function Aircraft3DViewer({
         new THREE.Vector2(0.12, -1.02),
         new THREE.Vector2(0.001, -1.24),
       ];
-      const podGeo = new THREE.LatheGeometry(podPoints, 24);
+      const podGeo = new THREE.LatheGeometry(podPoints, revSegs);
       podGeo.rotateZ(-Math.PI / 2);
       const bellyPod = new THREE.Mesh(
         podGeo,
         new THREE.MeshPhysicalMaterial({
           color: 0x181a20,
-          metalness: 0.75,
-          roughness: 0.2,
-          clearcoat: 1.0,
+          metalness: pbrMaterials ? 0.78 : 0.1,
+          roughness: pbrMaterials ? 0.18 : 0.8,
+          clearcoat: pbrMaterials ? 1.0 : 0,
+          flatShading: !latheSurfaces,
         })
       );
       bellyPod.position.set(0.35, -0.66, 0);
       auxGroup.add(bellyPod);
 
       const podBand = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.216, 0.216, 0.09, 24),
+        new THREE.CylinderGeometry(0.216, 0.216, 0.09, revSegs),
         new THREE.MeshBasicMaterial({ color: 0xe5c158 })
       );
       podBand.rotation.z = Math.PI / 2;
@@ -792,7 +911,7 @@ export function Aircraft3DViewer({
             new THREE.Vector2(0.06, -2.95),
           ];
 
-      const fuseGeo = new THREE.LatheGeometry(fuselagePoints, 32);
+      const fuseGeo = new THREE.LatheGeometry(fuselagePoints, revSegs);
       fuseGeo.rotateZ(-Math.PI / 2);
       fuseGeo.scale(1, isTurboprop ? 1.05 : 1.18, isTurboprop ? 0.96 : 0.88);
       const fuselage = new THREE.Mesh(fuseGeo, primaryMat);
@@ -804,7 +923,7 @@ export function Aircraft3DViewer({
           isTurboprop ? 0.5 : 0.36,
           isTurboprop ? 0.35 : 0.25,
           isTurboprop ? 3.5 : 3.1,
-          20
+          revSegs
         ),
         bottomMat
       );
@@ -930,7 +1049,7 @@ export function Aircraft3DViewer({
 
       const propGroup = new THREE.Group();
       propGroup.position.set(isTurboprop ? 2.75 : 2.86, 0, 0);
-      const spinnerGeo = new THREE.ConeGeometry(0.22, 0.48, 24);
+      const spinnerGeo = new THREE.ConeGeometry(0.22, 0.48, revSegs);
       spinnerGeo.rotateZ(-Math.PI / 2);
       const spinner = new THREE.Mesh(spinnerGeo, spinnerMat);
       spinner.position.x = 0.14;
@@ -1001,22 +1120,23 @@ export function Aircraft3DViewer({
         new THREE.Vector2(0.12, -0.88),
         new THREE.Vector2(0.001, -1.08),
       ];
-      const podGeo = new THREE.LatheGeometry(podPoints, 24);
+      const podGeo = new THREE.LatheGeometry(podPoints, revSegs);
       podGeo.rotateZ(-Math.PI / 2);
       const bellyPod = new THREE.Mesh(
         podGeo,
         new THREE.MeshPhysicalMaterial({
           color: 0x1b1c20,
-          metalness: 0.72,
-          roughness: 0.22,
-          clearcoat: 1.0,
+          metalness: pbrMaterials ? 0.76 : 0.1,
+          roughness: pbrMaterials ? 0.18 : 0.8,
+          clearcoat: pbrMaterials ? 1.0 : 0,
+          flatShading: !latheSurfaces,
         })
       );
       bellyPod.position.set(0.35, -0.62, 0);
       auxGroup.add(bellyPod);
 
       const band = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.208, 0.208, 0.08, 24),
+        new THREE.CylinderGeometry(0.208, 0.208, 0.08, revSegs),
         new THREE.MeshBasicMaterial({ color: 0xe5c158 })
       );
       band.rotation.z = Math.PI / 2;
@@ -1094,6 +1214,9 @@ export function Aircraft3DViewer({
 
     refs.current = {
       renderer,
+      scene,
+      hdriRT: envRT,
+      panelBumpTex,
       camera,
       controls,
       primaryMat,
@@ -1102,6 +1225,8 @@ export function Aircraft3DViewer({
       stripeMat,
       tailMat,
       spinnerMat,
+      chromeMat,
+      glassMat,
       auxGroup,
       regPlanes,
       cadLines,
@@ -1155,47 +1280,81 @@ export function Aircraft3DViewer({
     animate();
 
     return () => {
+      // Save camera angle so toggling Surfaces of Revolution preserves user orbit
+      camMemoryRef.current = {
+        pos: [camera.position.x, camera.position.y, camera.position.z],
+        target: [controls.target.x, controls.target.y, controls.target.z],
+      };
       cancelAnimationFrame(rafId);
       intersectionObserver.disconnect();
       resizeObserver.disconnect();
       controls.dispose();
+      panelBumpTex.dispose();
       envRT.dispose();
       renderer.dispose();
     };
-  }, [model.id]);
+  }, [model.id, latheSurfaces]);
 
-  // Instant paint-mode + livery + aux tank + tail registration live updates
+  // Instant paint-mode + livery + aux tank + PBR + HDRI + tail registration live updates
   useEffect(() => {
     const r = refs.current;
+    if (r.scene && r.hdriRT && r.renderer) {
+      r.scene.environment = hdriLighting ? r.hdriRT.texture : null;
+      r.scene.environmentIntensity = hdriLighting ? 1.15 : 0;
+      r.renderer.toneMappingExposure = hdriLighting ? 1.22 : 0.96;
+    }
+
     if (r.primaryMat) {
       r.primaryMat.color.set(showPaint ? scheme.fuselageTop : "#CBD0D9");
-      r.primaryMat.metalness = showPaint ? 0.22 : 0.72;
-      r.primaryMat.roughness = showPaint ? 0.24 : 0.3;
-      r.primaryMat.clearcoat = showPaint ? 1.0 : 0.2;
+      r.primaryMat.metalness = pbrMaterials ? (showPaint ? 0.28 : 0.78) : 0.04;
+      r.primaryMat.roughness = pbrMaterials ? (showPaint ? 0.2 : 0.26) : 0.85;
+      r.primaryMat.clearcoat = pbrMaterials ? (showPaint ? 1.0 : 0.3) : 0;
+      r.primaryMat.bumpMap = pbrMaterials && r.panelBumpTex ? r.panelBumpTex : null;
+      r.primaryMat.needsUpdate = true;
     }
     if (r.bottomMat) {
       r.bottomMat.color.set(showPaint ? scheme.fuselageBottom : "#9EA7B5");
-      r.bottomMat.metalness = showPaint ? 0.25 : 0.68;
-      r.bottomMat.roughness = showPaint ? 0.28 : 0.34;
-      r.bottomMat.clearcoat = showPaint ? 0.9 : 0.15;
+      r.bottomMat.metalness = pbrMaterials ? (showPaint ? 0.28 : 0.72) : 0.04;
+      r.bottomMat.roughness = pbrMaterials ? (showPaint ? 0.24 : 0.3) : 0.85;
+      r.bottomMat.clearcoat = pbrMaterials ? (showPaint ? 0.92 : 0.22) : 0;
+      r.bottomMat.bumpMap = pbrMaterials && r.panelBumpTex ? r.panelBumpTex : null;
+      r.bottomMat.needsUpdate = true;
     }
     if (r.wingMat) {
       r.wingMat.color.set(showPaint ? scheme.wingColor : "#B8BFC9");
-      r.wingMat.metalness = showPaint ? 0.25 : 0.74;
-      r.wingMat.roughness = showPaint ? 0.26 : 0.28;
-      r.wingMat.clearcoat = showPaint ? 0.95 : 0.2;
+      r.wingMat.metalness = pbrMaterials ? (showPaint ? 0.28 : 0.78) : 0.04;
+      r.wingMat.roughness = pbrMaterials ? (showPaint ? 0.22 : 0.26) : 0.85;
+      r.wingMat.clearcoat = pbrMaterials ? (showPaint ? 0.95 : 0.25) : 0;
+      r.wingMat.bumpMap = pbrMaterials && r.panelBumpTex ? r.panelBumpTex : null;
+      r.wingMat.needsUpdate = true;
     }
     if (r.stripeMat) {
       r.stripeMat.color.set(showPaint ? scheme.stripeColor : "#8D96A5");
-      r.stripeMat.metalness = showPaint ? 0.52 : 0.6;
-      r.stripeMat.roughness = showPaint ? 0.22 : 0.38;
+      r.stripeMat.metalness = pbrMaterials ? (showPaint ? 0.56 : 0.62) : 0.06;
+      r.stripeMat.roughness = pbrMaterials ? (showPaint ? 0.18 : 0.36) : 0.82;
     }
     if (r.tailMat) {
       r.tailMat.color.set(showPaint ? scheme.tailAccent : "#9AA3B2");
-      r.tailMat.clearcoat = showPaint ? 1.0 : 0.2;
+      r.tailMat.metalness = pbrMaterials ? 0.38 : 0.05;
+      r.tailMat.roughness = pbrMaterials ? 0.2 : 0.85;
+      r.tailMat.clearcoat = pbrMaterials ? (showPaint ? 1.0 : 0.25) : 0;
+      r.tailMat.bumpMap = pbrMaterials && r.panelBumpTex ? r.panelBumpTex : null;
+      r.tailMat.needsUpdate = true;
     }
     if (r.spinnerMat) {
       r.spinnerMat.color.set(showPaint ? scheme.spinnerColor : "#D8DDE6");
+      r.spinnerMat.metalness = pbrMaterials ? 0.92 : 0.15;
+      r.spinnerMat.roughness = pbrMaterials ? 0.12 : 0.72;
+    }
+    if (r.chromeMat) {
+      r.chromeMat.metalness = pbrMaterials ? 0.96 : 0.2;
+      r.chromeMat.roughness = pbrMaterials ? 0.1 : 0.65;
+    }
+    if (r.glassMat) {
+      r.glassMat.metalness = pbrMaterials ? 0.18 : 0.05;
+      r.glassMat.roughness = pbrMaterials ? 0.03 : 0.35;
+      r.glassMat.clearcoat = pbrMaterials ? 1.0 : 0;
+      r.glassMat.reflectivity = pbrMaterials ? 1.0 : 0.15;
     }
     if (r.cadLines) {
       r.cadLines.forEach((line) => {
@@ -1215,7 +1374,7 @@ export function Aircraft3DViewer({
         mat.needsUpdate = true;
       });
     }
-  }, [scheme, showPaint, showAuxTank, activeTailReg]);
+  }, [scheme, showPaint, showAuxTank, activeTailReg, pbrMaterials, hdriLighting]);
 
   const handlePreset = (nextPreset: CameraPreset) => {
     setPreset(nextPreset);

@@ -11,6 +11,9 @@ import {
   Paintbrush,
   Check,
   SlidersHorizontal,
+  Cylinder,
+  Layers,
+  SunMedium,
 } from "lucide-react";
 import { Lang, translations } from "@/lib/i18n";
 import {
@@ -39,6 +42,9 @@ export function FleetAndLiverySection({
   const [showPaint, setShowPaint] = useState<boolean>(false);
   const [showAuxTank, setShowAuxTank] = useState<boolean>(true);
   const [customReg, setCustomReg] = useState<string>("");
+  const [latheSurfaces, setLatheSurfaces] = useState<boolean>(true);
+  const [pbrMaterials, setPbrMaterials] = useState<boolean>(true);
+  const [hdriLighting, setHdriLighting] = useState<boolean>(true);
 
   const filteredFleet =
     activeFilter === "all"
@@ -259,6 +265,9 @@ export function FleetAndLiverySection({
                 showPaint={showPaint}
                 showAuxTank={showAuxTank}
                 tailReg={customReg}
+                latheSurfaces={latheSurfaces}
+                pbrMaterials={pbrMaterials}
+                hdriLighting={hdriLighting}
               />
 
               {/* Toggle Paint Livery & Aux Tank Pod */}
@@ -294,6 +303,69 @@ export function FleetAndLiverySection({
                 <span className="font-mono text-[11px] text-[#A3A3A3]">
                   {showPaint ? activeScheme.subtitle[lang] : t.visualizer.unpaintedLabel}
                 </span>
+              </div>
+
+              {/* 3D Engineering Enhancements Bar (Applies to Selected Model) */}
+              <div className="mt-3 rounded-xl border border-white/10 bg-[#14161B]/80 p-3">
+                <div className="mb-2 flex items-center justify-between font-mono text-[10px] uppercase tracking-widest text-[#A3A3A3]">
+                  <span>{t.visualizer.enhancementsLabel}</span>
+                  <span className="text-[#D4AF37]">{activeModel.name}</span>
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <button
+                    type="button"
+                    onClick={() => setLatheSurfaces((prev) => !prev)}
+                    className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs font-semibold transition-all ${
+                      latheSurfaces
+                        ? "border-[#D4AF37]/80 bg-[#D4AF37]/15 text-[#E5C158]"
+                        : "border-white/10 bg-[#1B1D23] text-[#A3A3A3] hover:text-[#F5F5F0]"
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <Cylinder className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{t.visualizer.enhancements.lathe}</span>
+                    </span>
+                    <span className="font-mono text-[9px] uppercase">
+                      {latheSurfaces ? "64-SEG" : "10-SEG"}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setPbrMaterials((prev) => !prev)}
+                    className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs font-semibold transition-all ${
+                      pbrMaterials
+                        ? "border-[#D4AF37]/80 bg-[#D4AF37]/15 text-[#E5C158]"
+                        : "border-white/10 bg-[#1B1D23] text-[#A3A3A3] hover:text-[#F5F5F0]"
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <Layers className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{t.visualizer.enhancements.pbr}</span>
+                    </span>
+                    <span className="font-mono text-[9px] uppercase">
+                      {pbrMaterials ? "ON" : "FLAT"}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setHdriLighting((prev) => !prev)}
+                    className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs font-semibold transition-all ${
+                      hdriLighting
+                        ? "border-[#D4AF37]/80 bg-[#D4AF37]/15 text-[#E5C158]"
+                        : "border-white/10 bg-[#1B1D23] text-[#A3A3A3] hover:text-[#F5F5F0]"
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <SunMedium className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{t.visualizer.enhancements.hdri}</span>
+                    </span>
+                    <span className="font-mono text-[9px] uppercase">
+                      {hdriLighting ? "ON" : "OFF"}
+                    </span>
+                  </button>
+                </div>
               </div>
             </div>
 
